@@ -5,7 +5,7 @@ operational knowledge belongs in `NOTES.md` and design decisions in `adr/001-arc
 
 ## Current state
 
-- **Live site:** https://pandruszkow.github.io/bbc-weather-gpt-proxy.static/ — 11 locations × 3 windows,
+- **Live site:** https://pandruszkow.github.io/bbc-weather-gpt-proxy.static/ — 25 locations × 3 windows,
   each page has a `Generated:` line (generation time + BBC issueDate/lastUpdated, UK time).
 - **Schedule:** `49 * * * *` (hourly, best effort) since 2026-12-05. GitHub's scheduler is the weak
   link: 26 Nov – 5 Dec only 17% of the old 2-hourly slots ran (June: 58%), 2–117 min late, gaps up to
