@@ -77,7 +77,23 @@ jobs:
         with:
           path: _output
           
+      # GitHub's own Pages backend fails now and then ("No artifacts named
+      # github-pages were found"; 2 of 19 scheduled runs, 29 Nov and 4 Dec
+      # 2026). One retry after a two-minute breather; if that fails too, the
+      # run fails and the previous deployment stays up.
       - name: Deploy to GitHub Pages
+        id: deploy
+        continue-on-error: true
+        uses: actions/deploy-pages@v4
+
+      - name: Wait before retrying the deploy
+        if: steps.deploy.outcome == 'failure'
+        run: |
+          echo "::warning::First Pages deploy attempt failed; retrying in 120 s."
+          sleep 120
+
+      - name: Deploy to GitHub Pages (retry)
+        if: steps.deploy.outcome == 'failure'
         uses: actions/deploy-pages@v4
 
       - name: Fail the run if any location failed to generate

@@ -4,8 +4,10 @@ The output directory is rebuilt from scratch on every run and deployed as a
 whole, so a location that failed this run would otherwise vanish (404) or,
 under the old all-or-nothing rule, freeze every other location too. This
 script fills each missing page from the currently deployed site, so healthy
-locations update and the failed one keeps its previous pages (whose
-"Generated:" line shows how old they are).
+locations update and the failed one keeps its previous pages, each marked
+with a note under the H1 giving its last update time (ISO 8601, UTC) and
+saying the refresh failed, so a reader that never compares the "Generated:"
+time with the clock still can't mistake it for fresh data.
 
 Exits non-zero if any missing page could not be fetched: deploying without it
 would replace a stale-but-present page with a 404, so the workflow must not
@@ -15,9 +17,13 @@ Usage: python carry_over.py OUTPUT_DIR BASE_URL
 """
 
 import logging
+import re
 import sys
 import time
+from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 from pathlib import Path
+from typing import Optional
 
 import requests
 
@@ -26,6 +32,22 @@ from output_writer import write_file_atomic
 
 WINDOW_FILES = ("next-24-hours.md", "next-3-days.md", "next-1-week.md")
 EXPECTED_PREFIX = "# Weather forecast data"
+
+STALE_NOTE_PREFIX = "Note for this weather data:"
+STALE_NOTE = (
+    STALE_NOTE_PREFIX + " last updated on {when}. Fetches to refresh and acquire data have not "
+    "succeeded - this is the best data we've got for now, sorry. If you need to have the "
+    "absolutely most accurate data, check back in a couple of hours."
+)
+
+# Matches the provenance line written by batch_generator.format_provenance_line,
+# e.g. "Generated: Saturday 5 December 2026, 17:38 GMT."
+GENERATED_RE = re.compile(
+    r"^Generated: \w+ (\d{1,2}) (\w+) (\d{4}), (\d{2}):(\d{2}) (GMT|BST)\.", re.MULTILINE
+)
+MONTHS = ["January", "February", "March", "April", "May", "June", "July",
+          "August", "September", "October", "November", "December"]
+UK_OFFSETS = {"GMT": 0, "BST": 1}
 
 logger = logging.getLogger("carry_over")
 
@@ -42,8 +64,37 @@ def missing_pages(output_dir: Path, locations: dict[int, str]) -> list[str]:
     return missing
 
 
+def generated_at_utc(page: str, last_modified: Optional[str] = None) -> Optional[datetime]:
+    """When a page was generated, in UTC.
+    
+    Read from its "Generated:" line; failing that, from the HTTP Last-Modified
+    header (the deploy time, within a minute or so of generation).
+    """
+    match = GENERATED_RE.search(page)
+    if match and match.group(2) in MONTHS:
+        day, month, year, hour, minute, zone = match.groups()
+        local = datetime(int(year), MONTHS.index(month) + 1, int(day), int(hour), int(minute))
+        return (local - timedelta(hours=UK_OFFSETS[zone])).replace(tzinfo=timezone.utc)
+    if last_modified:
+        try:
+            return parsedate_to_datetime(last_modified).astimezone(timezone.utc)
+        except (TypeError, ValueError):
+            pass
+    return None
+
+
+def mark_stale(page: str, generated: Optional[datetime]) -> str:
+    """Insert the stale-data note under the H1. Idempotent: a page carried over
+    again keeps its single note (its generation time hasn't changed either)."""
+    if STALE_NOTE_PREFIX in page:
+        return page
+    when = generated.strftime("%Y-%m-%dT%H:%M:%SZ") if generated else "an unknown date"
+    heading, _, rest = page.partition("\n")
+    return f"{heading}\n\n{STALE_NOTE.format(when=when)}\n{rest}"
+
+
 def fetch_page(base_url: str, rel: str) -> str:
-    """Fetch one live page; raise if it isn't a forecast page."""
+    """Fetch one live page, marked as stale; raise if it isn't a forecast page."""
     # Cache-buster: Pages sits behind a CDN with a 10-minute max-age.
     url = f"{base_url.rstrip('/')}/{rel}?nocache={time.time_ns()}"
     response = requests.get(url, timeout=30)
@@ -52,7 +103,8 @@ def fetch_page(base_url: str, rel: str) -> str:
     response.encoding = "utf-8"
     if not response.text.startswith(EXPECTED_PREFIX):
         raise RuntimeError(f"Not a forecast page: {url}")
-    return response.text
+    page = response.text
+    return mark_stale(page, generated_at_utc(page, response.headers.get("Last-Modified")))
 
 
 def carry_over(output_dir: Path, base_url: str, locations: dict[int, str]) -> int:

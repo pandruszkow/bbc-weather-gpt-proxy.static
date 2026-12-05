@@ -8,16 +8,26 @@ from unittest import mock
 import requests
 
 import carry_over
-from carry_over import carry_over as run_carry_over, missing_pages
+from carry_over import carry_over as run_carry_over, generated_at_utc, mark_stale, missing_pages
 
 LOCATIONS = {1: "Alpha", 2: "Beta"}
-PAGE = "# Weather forecast data for Beta\n\nGenerated: earlier.\n"
+PAGE = (
+    "# Weather forecast data for Beta\n\n"
+    "Generated: Saturday 5 December 2026, 17:38 GMT. BBC forecast issued: x. All times are UK local time.\n\n"
+    "## Today, 5th of December (Saturday)\n"
+)
+NOTE = (
+    "Note for this weather data: last updated on 2026-12-05T17:38:00Z. Fetches to refresh and "
+    "acquire data have not succeeded - this is the best data we've got for now, sorry. If you "
+    "need to have the absolutely most accurate data, check back in a couple of hours."
+)
 
 
-def response(status: int, text: str = "") -> mock.Mock:
+def response(status: int, text: str = "", headers=None) -> mock.Mock:
     r = mock.Mock(spec=requests.Response)
     r.status_code = status
     r.text = text
+    r.headers = headers or {}
     return r
 
 
@@ -46,8 +56,9 @@ class TestCarryOver(unittest.TestCase):
         self.assertEqual(get.call_count, 6)
         url = get.call_args_list[0].args[0]
         self.assertTrue(url.startswith("https://example.test/site/by-location/Beta/next-24-hours.md?nocache="))
-        self.assertEqual((self.out / "by-location/Beta/next-1-week.md").read_text(), PAGE)
-        self.assertEqual((self.out / "by-location-id/2/next-3-days.md").read_text(), PAGE)
+        expected = PAGE.replace("Beta\n\n", f"Beta\n\n{NOTE}\n\n", 1)
+        self.assertEqual((self.out / "by-location/Beta/next-1-week.md").read_text(), expected)
+        self.assertEqual((self.out / "by-location-id/2/next-3-days.md").read_text(), expected)
         self.assertEqual((self.out / "by-location/Alpha/next-1-week.md").read_text(), "fresh")
 
     def test_404_or_non_forecast_page_counts_as_failure(self):
@@ -64,6 +75,32 @@ class TestCarryOver(unittest.TestCase):
         with mock.patch.object(carry_over.requests, "get") as get:
             self.assertEqual(run_carry_over(self.out, "https://example.test", {1: "Alpha"}), 0)
         get.assert_not_called()
+
+
+class TestStaleNote(unittest.TestCase):
+    def test_note_goes_directly_under_h1(self):
+        lines = mark_stale(PAGE, generated_at_utc(PAGE)).splitlines()
+        self.assertEqual(lines[0], "# Weather forecast data for Beta")
+        self.assertEqual(lines[1], "")
+        self.assertEqual(lines[2], NOTE)
+        self.assertEqual(lines[3], "")
+        self.assertTrue(lines[4].startswith("Generated: "))
+
+    def test_idempotent_across_repeated_carry_overs(self):
+        once = mark_stale(PAGE, generated_at_utc(PAGE))
+        self.assertEqual(mark_stale(once, generated_at_utc(once)), once)
+        self.assertEqual(once.count("Note for this weather data:"), 1)
+
+    def test_bst_converted_to_utc(self):
+        page = "# H\n\nGenerated: Thursday 2 July 2026, 11:05 BST. x\n"
+        self.assertEqual(generated_at_utc(page).strftime("%Y-%m-%dT%H:%M:%SZ"), "2026-07-02T10:05:00Z")
+
+    def test_falls_back_to_last_modified_then_unknown(self):
+        page = "# Weather forecast data for X\n\nno provenance line\n"
+        lm = "Sat, 05 Dec 2026 17:39:12 GMT"
+        self.assertEqual(generated_at_utc(page, lm).strftime("%Y-%m-%dT%H:%M:%SZ"), "2026-12-05T17:39:12Z")
+        self.assertIsNone(generated_at_utc(page, "garbage"))
+        self.assertIn("last updated on an unknown date.", mark_stale(page, None))
 
 
 if __name__ == "__main__":
