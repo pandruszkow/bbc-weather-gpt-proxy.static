@@ -6,7 +6,11 @@ on:
     branches:
       - main
   schedule:
-    - cron: "59 */2 * * *"  # Run every 2 hours
+    # Hourly, best effort. GitHub's scheduler delays and silently drops runs:
+    # 17% of 2-hourly slots ran between 26 Nov and 5 Dec 2026 (58% in June),
+    # 2-117 min late. Hourly doubles the attempts; :49 keeps clear of the
+    # start-of-hour load peak that GitHub's docs warn about (:59 was in it).
+    - cron: "49 * * * *"
 
 jobs:
   # GitHub auto-disables scheduled workflows in public repos after 60 days
@@ -47,10 +51,24 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
         
+      # A failed location must not freeze the others: generation may fail,
+      # the failed location's pages are carried over from the live site, the
+      # rest deploys, and the job is failed at the end so it still shows red.
       - name: Generate weather forecasts
-        run: |
-          python main.py
-          python make_index_page.py
+        id: generate
+        continue-on-error: true
+        run: python main.py
+        env:
+          WEATHER_BATCH_OUTPUT: _output
+
+      # If any missing page can't be fetched, this step fails and nothing is
+      # deployed: the previous deployment stays up instead of turning into 404s.
+      - name: Carry over last-good pages for failed locations
+        if: steps.generate.outcome == 'failure'
+        run: python carry_over.py _output "https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+
+      - name: Generate index page
+        run: python make_index_page.py
         env:
           WEATHER_BATCH_OUTPUT: _output
           
@@ -61,3 +79,9 @@ jobs:
           
       - name: Deploy to GitHub Pages
         uses: actions/deploy-pages@v4
+
+      - name: Fail the run if any location failed to generate
+        if: steps.generate.outcome == 'failure'
+        run: |
+          echo "::error::One or more locations failed to generate; their last-good pages were carried over. See the 'Generate weather forecasts' step."
+          exit 1

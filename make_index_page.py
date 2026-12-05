@@ -83,7 +83,7 @@ def generate_index(output_dir: Path) -> str:
     
     lines.extend([
         "  <div class=\"meta\">",
-        "    <p>Weather data from BBC Weather. Updated every [minimum GitHub Actions workflow interval - currently 2 hours as of last edit to this page template].</p>",
+        "    <p>Weather data from BBC Weather. Regenerated hourly on a best-effort basis: GitHub's scheduler often runs late or skips runs, so check the \"Generated:\" line at the top of each page for its actual age.</p>",
         "  </div>",
         "</body>",
         "</html>"

@@ -1,0 +1,89 @@
+"""Copy last-good pages from the live site for locations this run failed to generate.
+
+The output directory is rebuilt from scratch on every run and deployed as a
+whole, so a location that failed this run would otherwise vanish (404) or,
+under the old all-or-nothing rule, freeze every other location too. This
+script fills each missing page from the currently deployed site, so healthy
+locations update and the failed one keeps its previous pages (whose
+"Generated:" line shows how old they are).
+
+Exits non-zero if any missing page could not be fetched: deploying without it
+would replace a stale-but-present page with a 404, so the workflow must not
+deploy in that case (the previous deployment then stays up untouched).
+
+Usage: python carry_over.py OUTPUT_DIR BASE_URL
+"""
+
+import logging
+import sys
+import time
+from pathlib import Path
+
+import requests
+
+from batch_generator import load_location_names
+from output_writer import write_file_atomic
+
+WINDOW_FILES = ("next-24-hours.md", "next-3-days.md", "next-1-week.md")
+EXPECTED_PREFIX = "# Weather forecast data"
+
+logger = logging.getLogger("carry_over")
+
+
+def missing_pages(output_dir: Path, locations: dict[int, str]) -> list[str]:
+    """Site-relative paths of every expected page absent from output_dir."""
+    missing = []
+    for location_id, name in locations.items():
+        for directory in (f"by-location/{name}", f"by-location-id/{location_id}"):
+            for filename in WINDOW_FILES:
+                rel = f"{directory}/{filename}"
+                if not (output_dir / rel).exists():
+                    missing.append(rel)
+    return missing
+
+
+def fetch_page(base_url: str, rel: str) -> str:
+    """Fetch one live page; raise if it isn't a forecast page."""
+    # Cache-buster: Pages sits behind a CDN with a 10-minute max-age.
+    url = f"{base_url.rstrip('/')}/{rel}?nocache={time.time_ns()}"
+    response = requests.get(url, timeout=30)
+    if response.status_code != 200:
+        raise RuntimeError(f"HTTP {response.status_code} for {url}")
+    response.encoding = "utf-8"
+    if not response.text.startswith(EXPECTED_PREFIX):
+        raise RuntimeError(f"Not a forecast page: {url}")
+    return response.text
+
+
+def carry_over(output_dir: Path, base_url: str, locations: dict[int, str]) -> int:
+    """Fill missing pages from base_url. Returns the number that could not be fetched."""
+    missing = missing_pages(output_dir, locations)
+    if not missing:
+        logger.info("Nothing to carry over: every page was generated")
+        return 0
+    failures = 0
+    for rel in missing:
+        try:
+            write_file_atomic(output_dir / rel, fetch_page(base_url, rel))
+            logger.warning(f"Carried over last-good {rel}")
+        except (requests.RequestException, RuntimeError) as e:
+            failures += 1
+            logger.error(f"Could not carry over {rel}: {e}")
+    return failures
+
+
+def main() -> int:
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s")
+    if len(sys.argv) != 3:
+        print(__doc__.strip().splitlines()[-1], file=sys.stderr)
+        return 2
+    output_dir, base_url = Path(sys.argv[1]), sys.argv[2]
+    failures = carry_over(output_dir, base_url, load_location_names())
+    if failures:
+        logger.error(f"{failures} page(s) could not be carried over; refusing to deploy")
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
