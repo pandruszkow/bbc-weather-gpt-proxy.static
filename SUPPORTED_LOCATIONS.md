@@ -10,3 +10,17 @@ Leven: 2644577
 Kirkcaldy: 2645298
 Inverness: 2646088
 Cowdenbeath: 2652207
+Glasgow: 2648579
+Aberdeen: 2657832
+Belfast: 2655984
+Cardiff: 2653822
+Manchester: 2643123
+Birmingham: 2655603
+Newcastle-upon-Tyne: 2641673
+Bristol: 2654675
+Cupar: 2651698
+Anstruther: 2657267
+Glenrothes: 2648438
+Dalkeith: 2651587
+Penicuik: 2640465
+Milnthorpe: 2642482
