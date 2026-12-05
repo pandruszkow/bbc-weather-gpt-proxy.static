@@ -25,6 +25,11 @@ operational knowledge belongs in `NOTES.md` and design decisions in `adr/001-arc
 - **Coverage rules (3d/1w):** an empty today and one missing trailing day are tolerated; a middle gap
   or a tail ≥ 2 days short fails. Pages that stop before 23:00 on their last day say where they stop.
 - **Tests:** 77, run in CI by `tests.yml` (separate from the deploy workflow on purpose).
+- **CI runtime (since 2026-12-05, `bc08f31`):** `ubuntu-26.04` (22.04 loses support 2027-04-17),
+  Python 3.15 (cached on the image; all deps have cp315/pure wheels), checkout@v7, setup-python@v7,
+  upload-pages-artifact@v5, deploy-pages@v5 (all node24; no Node 20 warnings). Push deploy run
+  47573433098 proved build + Pages deploy on this stack; `keepalive`'s `gh` on 26.04 is only proven
+  by the first scheduled run after that.
 
 ## Fixed so far (all on `main`)
 
