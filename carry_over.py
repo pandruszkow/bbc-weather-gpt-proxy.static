@@ -5,7 +5,8 @@ whole, so a location that failed this run would otherwise vanish (404) or,
 under the old all-or-nothing rule, freeze every other location too. This
 script fills each missing page from the currently deployed site, so healthy
 locations update and the failed one keeps its previous pages, each marked
-with a note under the H1 giving its last update time (ISO 8601, UTC) and
+with a note under the H1 giving its last update time (ISO 8601, UK local
+time with its GMT/BST offset) and
 saying the refresh failed, so a reader that never compares the "Generated:"
 time with the clock still can't mistake it for fresh data.
 
@@ -24,6 +25,7 @@ from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Optional
+from zoneinfo import ZoneInfo
 
 import requests
 
@@ -48,6 +50,7 @@ GENERATED_RE = re.compile(
 MONTHS = ["January", "February", "March", "April", "May", "June", "July",
           "August", "September", "October", "November", "December"]
 UK_OFFSETS = {"GMT": 0, "BST": 1}
+UK_TZ = ZoneInfo("Europe/London")
 
 logger = logging.getLogger("carry_over")
 
@@ -64,23 +67,31 @@ def missing_pages(output_dir: Path, locations: dict[int, str]) -> list[str]:
     return missing
 
 
-def generated_at_utc(page: str, last_modified: Optional[str] = None) -> Optional[datetime]:
-    """When a page was generated, in UTC.
+def generated_at(page: str, last_modified: Optional[str] = None) -> Optional[datetime]:
+    """When a page was generated, as an aware datetime in UK local time (GMT or BST).
     
-    Read from its "Generated:" line; failing that, from the HTTP Last-Modified
-    header (the deploy time, within a minute or so of generation).
+    Read from its "Generated:" line, using its GMT/BST label for the offset
+    (unambiguous even in the repeated hour when clocks go back); failing that,
+    from the HTTP Last-Modified header (the deploy time, within a minute or so
+    of generation).
     """
     match = GENERATED_RE.search(page)
     if match and match.group(2) in MONTHS:
         day, month, year, hour, minute, zone = match.groups()
         local = datetime(int(year), MONTHS.index(month) + 1, int(day), int(hour), int(minute))
-        return (local - timedelta(hours=UK_OFFSETS[zone])).replace(tzinfo=timezone.utc)
+        return local.replace(tzinfo=timezone(timedelta(hours=UK_OFFSETS[zone]))).astimezone(UK_TZ)
     if last_modified:
         try:
-            return parsedate_to_datetime(last_modified).astimezone(timezone.utc)
+            return parsedate_to_datetime(last_modified).astimezone(UK_TZ)
         except (TypeError, ValueError):
             pass
     return None
+
+
+def format_uk_iso(moment: datetime) -> str:
+    """ISO 8601 with the UK offset, plus the zone name: "2026-07-02T11:05:00+01:00 (BST)"."""
+    moment = moment.astimezone(UK_TZ)
+    return f"{moment.isoformat(timespec='seconds')} ({moment.tzname()})"
 
 
 def mark_stale(page: str, generated: Optional[datetime]) -> str:
@@ -88,7 +99,7 @@ def mark_stale(page: str, generated: Optional[datetime]) -> str:
     again keeps its single note (its generation time hasn't changed either)."""
     if STALE_NOTE_PREFIX in page:
         return page
-    when = generated.strftime("%Y-%m-%dT%H:%M:%SZ") if generated else "an unknown date"
+    when = format_uk_iso(generated) if generated else "an unknown date"
     heading, _, rest = page.partition("\n")
     return f"{heading}\n\n{STALE_NOTE.format(when=when)}\n{rest}"
 
@@ -104,7 +115,7 @@ def fetch_page(base_url: str, rel: str) -> str:
     if not response.text.startswith(EXPECTED_PREFIX):
         raise RuntimeError(f"Not a forecast page: {url}")
     page = response.text
-    return mark_stale(page, generated_at_utc(page, response.headers.get("Last-Modified")))
+    return mark_stale(page, generated_at(page, response.headers.get("Last-Modified")))
 
 
 def carry_over(output_dir: Path, base_url: str, locations: dict[int, str]) -> int:

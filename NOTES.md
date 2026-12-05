@@ -144,7 +144,7 @@ GitHub's scheduler is unreliable for this repo. With `59 */2 * * *`: June 2026, 
 
 ## When a location fails
 
-The build step continues past a failed location: `carry_over.py` copies that location's currently live pages from the Pages site into `_output`, marks each one with a note under the H1 ("Note for this weather data: last updated on <ISO 8601 UTC>. Fetches to refresh and acquire data have not succeeded …"), the site deploys (healthy locations fresh, the failed one stale and saying so), and a final step fails the run so it shows red. Carrying over an already carried-over page keeps a single note. If a needed page can't be fetched (e.g. a newly added location that was never deployed), carry-over fails and nothing deploys, leaving the previous deployment up.
+The build step continues past a failed location: `carry_over.py` copies that location's currently live pages from the Pages site into `_output`, marks each one with a note under the H1 ("Note for this weather data: last updated on <ISO 8601, UK local time with GMT/BST offset, e.g. 2026-12-05T17:38:00+00:00 (GMT)>. Fetches to refresh and acquire data have not succeeded …"), the site deploys (healthy locations fresh, the failed one stale and saying so), and a final step fails the run so it shows red. Carrying over an already carried-over page keeps a single note. If a needed page can't be fetched (e.g. a newly added location that was never deployed), carry-over fails and nothing deploys, leaving the previous deployment up.
 
 ## Cron/Scheduling Recommendations
 

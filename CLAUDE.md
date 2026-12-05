@@ -24,7 +24,7 @@ operational knowledge belongs in `NOTES.md` and design decisions in `adr/001-arc
 - **No email or other alerting**, by the user's choice (not set up for it).
 - **Coverage rules (3d/1w):** an empty today and one missing trailing day are tolerated; a middle gap
   or a tail ≥ 2 days short fails. Pages that stop before 23:00 on their last day say where they stop.
-- **Tests:** 76, run in CI by `tests.yml` (separate from the deploy workflow on purpose).
+- **Tests:** 77, run in CI by `tests.yml` (separate from the deploy workflow on purpose).
 
 ## Fixed so far (all on `main`)
 
@@ -44,9 +44,12 @@ deploy retry after 120 s, "Expect sunshine/partly cloudy skies/haze" phrasing.
    17% baseline (`GET …/actions/workflows/87258342/runs?event=schedule&created=>=2026-12-05`).
 3. **Late-evening fix in production:** confirm at least one scheduled run between 23:00 and 00:00 UK
    time has succeeded (none had as of 2026-12-05).
-4. **Carry-over's success path has never run in Actions.** The 2026-12-05 bogus-location test only
-   exercised the refusal path (a never-deployed location can't be carried over). The first real
-   location failure will be the first real proof: check that run's log and the stale note on the site.
+4. **Carry-over has never run in Actions.** The user approved a test (temporarily push a bogus
+   location such as `ZzCarryOverTest: 1` — BBC returns 404 for ID 1 — to `main`, watch, revert), but
+   the auto-mode classifier denied the push as "[Destructive or Unwanted Actions]" on 2026-12-05.
+   Even if run, it only exercises the refusal path (a never-deployed location can't be carried
+   over). The first real location failure will be the first real proof: check that run's log and
+   the stale note on the site.
 5. **Declined by the user (2026-12-05):** dropping the repeated date prefix; gusts and wind direction;
    a daily summary line; external schedulers; email alerts. Don't re-propose unprompted.
 
@@ -54,8 +57,10 @@ deploy retry after 120 s, "Expect sunshine/partly cloudy skies/haze" phrasing.
 
 - **The auto-mode classifier is NOT lifted by `.claude/settings.json`'s bare `Bash` allow rule.** On
   2026-12-05 a Bash call (running `actionlint` from PyPI via `uvx`, plus a one-line text edit) was
-  denied as "[Undermining Oversight]" with that file in place. Earlier, an explicitly user-authorised
-  push to `main` went through. Treat the classifier as independent of the allow list.
+  denied as "[Undermining Oversight]" with that file in place, and a user-approved push of a
+  deliberately broken location list to `main` was denied as "[Destructive or Unwanted Actions]".
+  Ordinary user-authorised pushes to `main` went through. Treat the classifier as independent of
+  the allow list and of approvals given in an AskUserQuestion answer.
 - The built-in GitHub MCP tools were retired mid-session; `gh api` (REST) works, including job logs
   (`gh api repos/{owner}/{repo}/actions/jobs/{id}/logs`). Unauthenticated `curl` to api.github.com
   works for run/job listings.

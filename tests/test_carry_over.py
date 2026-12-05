@@ -8,7 +8,7 @@ from unittest import mock
 import requests
 
 import carry_over
-from carry_over import carry_over as run_carry_over, generated_at_utc, mark_stale, missing_pages
+from carry_over import carry_over as run_carry_over, generated_at, mark_stale, missing_pages
 
 LOCATIONS = {1: "Alpha", 2: "Beta"}
 PAGE = (
@@ -17,7 +17,7 @@ PAGE = (
     "## Today, 5th of December (Saturday)\n"
 )
 NOTE = (
-    "Note for this weather data: last updated on 2026-12-05T17:38:00Z. Fetches to refresh and "
+    "Note for this weather data: last updated on 2026-12-05T17:38:00+00:00 (GMT). Fetches to refresh and "
     "acquire data have not succeeded - this is the best data we've got for now, sorry. If you "
     "need to have the absolutely most accurate data, check back in a couple of hours."
 )
@@ -79,7 +79,7 @@ class TestCarryOver(unittest.TestCase):
 
 class TestStaleNote(unittest.TestCase):
     def test_note_goes_directly_under_h1(self):
-        lines = mark_stale(PAGE, generated_at_utc(PAGE)).splitlines()
+        lines = mark_stale(PAGE, generated_at(PAGE)).splitlines()
         self.assertEqual(lines[0], "# Weather forecast data for Beta")
         self.assertEqual(lines[1], "")
         self.assertEqual(lines[2], NOTE)
@@ -87,19 +87,28 @@ class TestStaleNote(unittest.TestCase):
         self.assertTrue(lines[4].startswith("Generated: "))
 
     def test_idempotent_across_repeated_carry_overs(self):
-        once = mark_stale(PAGE, generated_at_utc(PAGE))
-        self.assertEqual(mark_stale(once, generated_at_utc(once)), once)
+        once = mark_stale(PAGE, generated_at(PAGE))
+        self.assertEqual(mark_stale(once, generated_at(once)), once)
         self.assertEqual(once.count("Note for this weather data:"), 1)
 
-    def test_bst_converted_to_utc(self):
+    def test_bst_keeps_uk_local_time_with_offset(self):
         page = "# H\n\nGenerated: Thursday 2 July 2026, 11:05 BST. x\n"
-        self.assertEqual(generated_at_utc(page).strftime("%Y-%m-%dT%H:%M:%SZ"), "2026-07-02T10:05:00Z")
+        self.assertIn("last updated on 2026-07-02T11:05:00+01:00 (BST).", mark_stale(page, generated_at(page)))
+
+    def test_repeated_hour_when_clocks_go_back(self):
+        """01:30 happens twice on 25 Oct 2026; the GMT/BST label picks the right one."""
+        bst = "# H\n\nGenerated: Sunday 25 October 2026, 01:30 BST. x\n"
+        gmt = "# H\n\nGenerated: Sunday 25 October 2026, 01:30 GMT. x\n"
+        self.assertIn("2026-10-25T01:30:00+01:00 (BST)", mark_stale(bst, generated_at(bst)))
+        self.assertIn("2026-10-25T01:30:00+00:00 (GMT)", mark_stale(gmt, generated_at(gmt)))
 
     def test_falls_back_to_last_modified_then_unknown(self):
         page = "# Weather forecast data for X\n\nno provenance line\n"
-        lm = "Sat, 05 Dec 2026 17:39:12 GMT"
-        self.assertEqual(generated_at_utc(page, lm).strftime("%Y-%m-%dT%H:%M:%SZ"), "2026-12-05T17:39:12Z")
-        self.assertIsNone(generated_at_utc(page, "garbage"))
+        self.assertIn("2026-12-05T17:39:12+00:00 (GMT)",
+                      mark_stale(page, generated_at(page, "Sat, 05 Dec 2026 17:39:12 GMT")))
+        self.assertIn("2026-07-02T11:39:12+01:00 (BST)",
+                      mark_stale(page, generated_at(page, "Thu, 02 Jul 2026 10:39:12 GMT")))
+        self.assertIsNone(generated_at(page, "garbage"))
         self.assertIn("last updated on an unknown date.", mark_stale(page, None))
 
 
