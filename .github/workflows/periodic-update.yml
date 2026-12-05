@@ -38,10 +38,10 @@ jobs:
       pages: write
       id-token: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
           
@@ -73,7 +73,7 @@ jobs:
           WEATHER_BATCH_OUTPUT: _output
           
       - name: Upload Pages artifact
-        uses: actions/upload-pages-artifact@v3
+        uses: actions/upload-pages-artifact@v5
         with:
           path: _output
           
@@ -84,7 +84,7 @@ jobs:
       - name: Deploy to GitHub Pages
         id: deploy
         continue-on-error: true
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
 
       - name: Wait before retrying the deploy
         if: steps.deploy.outcome == 'failure'
@@ -94,7 +94,7 @@ jobs:
 
       - name: Deploy to GitHub Pages (retry)
         if: steps.deploy.outcome == 'failure'
-        uses: actions/deploy-pages@v4
+        uses: actions/deploy-pages@v5
 
       - name: Fail the run if any location failed to generate
         if: steps.generate.outcome == 'failure'
