@@ -2,7 +2,7 @@
 
 Scrapes BBC Weather's unofficial JSON API and generates natural-language weather forecasts formatted for LLM consumption. Produces Markdown batch files with 24-hour, 3-day, and 1-week forecasts for multiple locations.
 
-Published every 2 hours by GitHub Actions (`.github/workflows/periodic-update.yml`) to https://pandruszkow.github.io/bbc-weather-gpt-proxy.static/ — e.g. `by-location/Edinburgh/next-3-days.md`.
+Published hourly, best effort, by GitHub Actions (`.github/workflows/periodic-update.yml`; GitHub's scheduler runs late and skips many runs, so each page states when it was generated) to https://pandruszkow.github.io/bbc-weather-gpt-proxy.static/ — e.g. `by-location/Edinburgh/next-3-days.md`.
 
 ## Quick Start
 
@@ -41,6 +41,7 @@ Six-layer modular pipeline:
 | `batch_generator.py` | Temporal window slicing (24h/3d/1w). Markdown generation. Validates every window before writing any file. |
 | `output_writer.py` | Atomic file persistence via temp+rename pattern. |
 | `main.py` | CLI, threading orchestration (one thread per location), exit codes. |
+| `carry_over.py` | CI only: copies a failed location's live pages back into the build so the rest can deploy. |
 
 See `adr/001-architecture.md` for detailed design rationale.
 

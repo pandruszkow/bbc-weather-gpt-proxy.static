@@ -114,7 +114,11 @@ Expect {condition_weather_type(weather_type_text)}.
 
 **UK Local Time**: All time-based calculations (06:00 cutoff, window slicing, date headers) use UK local time (`Europe/London` timezone). This correctly handles GMT/BST transitions. The code asks for `Europe/London` explicitly via `zoneinfo`, so it does not depend on the host timezone; the workflow additionally sets the runner's timezone with `timedatectl`.
 
-**Late-evening exemption**: BBC drops each hourly slot once it has passed, so from roughly 23:00 UK time "today" has no slots left. The 3d/1w completeness check therefore does not require today when today is empty; every later day in the window is still required. (Until 2026-11 it did require today, so every run between ~23:00 and midnight failed for all locations and the deploy was skipped.)
+**Coverage tolerance (3d/1w)**: BBC's hourly coverage moves at both ends, so the check (`validate_multi_day_window`) tolerates exactly two things and nothing else:
+- *An empty today.* BBC drops each hourly slot once it has passed, so from roughly 23:00 UK time "today" has no slots left. (Until 2026-11 today was required, so every run between ~23:00 and midnight failed.)
+- *One missing trailing day.* In the mornings BBC's hourly detail often covers only ~7 days, one short of the 1-week window's last day. (Until 2026-12 this failed most morning runs.)
+
+A missing day in the middle, or a tail more than one day short, still fails the location. Any page whose data stops before 23:00 on its last day carries a line saying where it stops, so a reader never mistakes a truncated week for a complete one.
 
 **Per-Location Validation Before Writes**: Every window for a location is validated before any of its files is written, so a data problem (e.g. a missing day) leaves that location's previous files untouched instead of a mix of old and new windows. Each individual file write is atomic (see Output Writer); the set of files is *not* — a crash between two writes can still leave a mix. No staging directory is used.
 
@@ -174,7 +178,7 @@ Generated: … BBC forecast issued: …; last updated: … All times are UK loca
 - Per-location atomicity (see Batch Generator)
 - Failed locations are logged to stderr with full response dump of final failed request
 - Processing continues for other locations; exit code reflects aggregate failure count
-- In CI a non-zero exit fails the job before the deploy step, so one failed location keeps the *whole* site at its previous deploy. This is deliberate: the output directory is rebuilt from scratch each run, so deploying a partial result would turn the failed location's pages into 404s, and a page that is 2 hours stale (with a visible generation time) is more useful than a missing one
+- In CI a failed location does not block the others: its currently live pages are copied back from the Pages site (`carry_over.py`), everything deploys, and the run is then marked failed. The output directory is rebuilt from scratch each run, so without the carry-over a partial deploy would turn the failed location into 404s; with all-or-nothing (the policy until 2026-12) one location's failure froze all of them — six times in nine days. If carry-over itself can't fetch a page, nothing deploys
 
 ---
 

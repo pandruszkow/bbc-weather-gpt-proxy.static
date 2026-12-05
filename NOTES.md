@@ -30,7 +30,7 @@ Common UK locations:
 - `issueDate` varies by location (observed spread of 5 hours on 2026-11-26); `lastUpdated` is in UTC with a `Z` suffix, `issueDate` has a `+00:00`/`+01:00` offset
 
 ### Coverage
-- **Live API (2026-11)**: 10 forecast blocks (each 06:00–05:00), i.e. 11 calendar dates, the last of which only covers 00:00–05:00. The 1-week window needs 8 dates, so the margin is about 2 days
+- **Live API (2026-11/12)**: always 10 forecast blocks (each 06:00–05:00), but hourly detail does not always fill all of them. Afternoon/evening: all 10 (11 calendar dates, the last only 00:00–05:00). **Mornings (~06:00–09:30 UK): often only ~7 blocks**, so data ends at 05:00 or 23:00 around today+7/+6. The 1-week window after 06:00 needs today..today+7, i.e. its last day is covered by at most the 00:00–05:00 sliver — or not at all. Hence the 3d/1w windows tolerate one missing trailing day (`MAX_SHORT_TRAILING_DAYS`), and a page that stops before 23:00 on its last day says where it stops
 - **Fixture (2026-04)**: 14 blocks — BBC has shortened the horizon since
 - **Minimum observed**: 5 days
 - **Gap handling**: If a gap is detected (missing hour), the parser skips it; downstream logic may see non-contiguous timeslots
@@ -136,13 +136,17 @@ record["windSpeedKph"] = 0
 
 GitHub disables scheduled workflows in public repos after 60 days without repository activity. That froze the feed from 2026-07-02 (last commit 2026-05-03) until 2026-11-26. The `keepalive` job in `periodic-update.yml` runs `gh workflow enable periodic-update.yml` on every scheduled run to reset that clock. GitHub does not document that this works (it is the default mechanism of gautamkrishnar/keepalive-workflow); if the workflow ever shows `state: disabled_inactivity` again, it didn't — re-enable via Actions → the workflow → "Enable workflow", or `PUT /repos/{owner}/{repo}/actions/workflows/periodic-update.yml/enable`.
 
-GitHub's scheduler also runs cron jobs late, often by 30+ minutes, so the `59 */2 * * *` slots land anywhere in the following hour.
+GitHub's scheduler is unreliable for this repo. With `59 */2 * * *`: June 2026, ~58% of slots ran, median ~68 min late; 26 Nov – 5 Dec 2026, **17%** of slots ran (19 of 110), 2–117 min late, gaps up to 26 h. Since 2026-12-05 the cron is `49 * * * *`: hourly doubles the attempts, and :49 avoids the start-of-hour load peak GitHub's docs warn about. Triggering from an external scheduler was rejected on purpose — the design goal is to run on GitHub's own infrastructure with no outside wiring.
+
+## When a location fails
+
+The build step continues past a failed location: `carry_over.py` copies that location's currently live pages from the Pages site into `_output`, the site deploys (healthy locations fresh, the failed one at its old "Generated:" time), and a final step fails the run so it shows red. If a needed page can't be fetched (e.g. a newly added location that was never deployed), carry-over fails and nothing deploys, leaving the previous deployment up.
 
 ## Cron/Scheduling Recommendations
 
 ### Frequency
 - **Minimum**: Every 6 hours (captures BBC updates)
-- **Recommended**: Every 2 hours (balances freshness with rate limiting)
+- **Recommended**: Every 1–2 hours (the deployed workflow asks for hourly; see above for what GitHub actually delivers)
 - **Maximum**: Hourly (diminishing returns, higher 429 risk)
 
 ### Timing
