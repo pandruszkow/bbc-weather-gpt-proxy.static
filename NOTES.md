@@ -138,9 +138,13 @@ GitHub disables scheduled workflows in public repos after 60 days without reposi
 
 GitHub's scheduler is unreliable for this repo. With `59 */2 * * *`: June 2026, ~58% of slots ran, median ~68 min late; 26 Nov – 5 Dec 2026, **17%** of slots ran (19 of 110), 2–117 min late, gaps up to 26 h. Since 2026-12-05 the cron is `49 * * * *`: hourly doubles the attempts, and :49 avoids the start-of-hour load peak GitHub's docs warn about. Triggering from an external scheduler was rejected on purpose — the design goal is to run on GitHub's own infrastructure with no outside wiring.
 
+## Pages deploy flakes
+
+`actions/deploy-pages` occasionally fails on GitHub's side ("Fetching artifact metadata failed" / "No artifacts named github-pages were found"). The workflow retries once after 120 s; a second failure fails the run and the previous deployment stays up.
+
 ## When a location fails
 
-The build step continues past a failed location: `carry_over.py` copies that location's currently live pages from the Pages site into `_output`, the site deploys (healthy locations fresh, the failed one at its old "Generated:" time), and a final step fails the run so it shows red. If a needed page can't be fetched (e.g. a newly added location that was never deployed), carry-over fails and nothing deploys, leaving the previous deployment up.
+The build step continues past a failed location: `carry_over.py` copies that location's currently live pages from the Pages site into `_output`, marks each one with a note under the H1 ("Note for this weather data: last updated on <ISO 8601 UTC>. Fetches to refresh and acquire data have not succeeded …"), the site deploys (healthy locations fresh, the failed one stale and saying so), and a final step fails the run so it shows red. Carrying over an already carried-over page keeps a single note. If a needed page can't be fetched (e.g. a newly added location that was never deployed), carry-over fails and nothing deploys, leaving the previous deployment up.
 
 ## Cron/Scheduling Recommendations
 

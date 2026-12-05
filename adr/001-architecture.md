@@ -84,7 +84,7 @@ Expect {condition_weather_type(weather_type_text)}.
    **Rationale**: Zero values are common. Saying "0% chance" and "0 km/h" repeatedly is noisy. The combined "no winds or precipitation" case handles the most common calm condition elegantly.
 
 3. **`condition_weather_type(weather_type_text)`**:
-   - Dictionary lookup for known BBC values (e.g., `"Clear Sky"` → `"clear skies"`)
+   - Dictionary lookup for known BBC values (e.g., `"Clear Sky"` → `"clear skies"`, `"Sunny"` → `"sunshine"`). Every value follows "Expect …", so each must read as a noun phrase; consistency is kept at the level of meaning, not exact strings, because the readers are language models, not parsers
    - Unknown values fall back to `.lower()` and log a warning for dictionary updates
    
    **Rationale**: BBC's `weatherTypeText` is title-cased ("Partly Cloudy"), which looks jarring mid-sentence. A lookup allows grammatical fixes ("Clear Sky" → "clear skies"). The warning + fallback strategy lets us discover new values from production logs without breaking output.
@@ -178,7 +178,7 @@ Generated: … BBC forecast issued: …; last updated: … All times are UK loca
 - Per-location atomicity (see Batch Generator)
 - Failed locations are logged to stderr with full response dump of final failed request
 - Processing continues for other locations; exit code reflects aggregate failure count
-- In CI a failed location does not block the others: its currently live pages are copied back from the Pages site (`carry_over.py`), everything deploys, and the run is then marked failed. The output directory is rebuilt from scratch each run, so without the carry-over a partial deploy would turn the failed location into 404s; with all-or-nothing (the policy until 2026-12) one location's failure froze all of them — six times in nine days. If carry-over itself can't fetch a page, nothing deploys
+- In CI a failed location does not block the others: its currently live pages are copied back from the Pages site (`carry_over.py`), everything deploys, and the run is then marked failed. The output directory is rebuilt from scratch each run, so without the carry-over a partial deploy would turn the failed location into 404s; with all-or-nothing (the policy until 2026-12) one location's failure froze all of them — six times in nine days. Each carried-over page gets a note directly under its H1 giving its last update time (ISO 8601, UTC) and saying the refresh failed, because a model reading the page won't reliably compare the "Generated:" time with the current time. If carry-over itself can't fetch a page, nothing deploys. A failed Pages deploy is retried once after 120 s (GitHub's backend flaked on 2 of 19 runs)
 
 ---
 

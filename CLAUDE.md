@@ -11,17 +11,27 @@ operational knowledge belongs in `NOTES.md` and design decisions in `adr/001-arc
   link: 26 Nov – 5 Dec only 17% of the old 2-hourly slots ran (June: 58%), 2–117 min late, gaps up to
   26 h. The user **rejected** triggering from an external scheduler: the design goal is to run on
   GitHub's own infrastructure with no outside wiring. Don't propose it again unless asked.
-- **Failure policy:** a failed location gets its live pages carried over (`carry_over.py`), the rest
-  deploys, and the run is marked failed. If carry-over can't fetch a page, nothing deploys.
+- **Failure policy:** a failed location gets its live pages carried over (`carry_over.py`) with a
+  stale-data note under the H1 (wording is the user's own; keep it), the rest deploys, and the run
+  is marked failed. If carry-over can't fetch a page, nothing deploys. A failed Pages deploy is
+  retried once after 120 s.
+- **Phrasing:** weather types read as noun phrases after "Expect" ("Expect sunshine."). The user
+  wants semantic, not byte-level, consistency: the readers are language models.
+- **Audience (from the user, 2026-12-05):** any LLM from weak 7B fine-tunes to frontier models, reading
+  a whole page into context in one go. Templated natural language was chosen over tables/CSV to avoid
+  column-offset errors; the repeated "Weather forecast for YYYY-MM-DD at" prefix is deliberate (it
+  helps local attention) and stays. Summarising fetchers are not a supported consumer.
+- **No email or other alerting**, by the user's choice (not set up for it).
 - **Coverage rules (3d/1w):** an empty today and one missing trailing day are tolerated; a middle gap
   or a tail ≥ 2 days short fails. Pages that stop before 23:00 on their last day say where they stop.
-- **Tests:** 71, run in CI by `tests.yml` (separate from the deploy workflow on purpose).
+- **Tests:** 76, run in CI by `tests.yml` (separate from the deploy workflow on purpose).
 
 ## Fixed so far (all on `main`)
 
 2026-11-26: late-evening (23:00–00:00) failure; provenance line; location-name lookup; Makefile;
 weather-type mappings; 4xx retried 5×; Retry-After bounds; docs. 2026-12-05: morning 1-week failure
-("expected 8 days, got 7", 6 of 19 scheduled runs), carry-over for failed locations, hourly :49 cron.
+("expected 8 days, got 7", 6 of 19 scheduled runs), carry-over for failed locations, hourly :49 cron; stale-data note on carried-over pages, one Pages
+deploy retry after 120 s, "Expect sunshine/partly cloudy skies/haze" phrasing.
 
 ## Open items
 
@@ -34,9 +44,11 @@ weather-type mappings; 4xx retried 5×; Retry-After bounds; docs. 2026-12-05: mo
    17% baseline (`GET …/actions/workflows/87258342/runs?event=schedule&created=>=2026-12-05`).
 3. **Late-evening fix in production:** confirm at least one scheduled run between 23:00 and 00:00 UK
    time has succeeded (none had as of 2026-12-05).
-4. **Not yet done, user undecided:** gusts and wind direction; a one-line daily summary from
-   `forecasts[].summary`; dropping the repeated `Weather forecast for YYYY-MM-DD at` prefix (~25% of
-   tokens). Propose, don't implement.
+4. **Carry-over's success path has never run in Actions.** The 2026-12-05 bogus-location test only
+   exercised the refusal path (a never-deployed location can't be carried over). The first real
+   location failure will be the first real proof: check that run's log and the stale note on the site.
+5. **Declined by the user (2026-12-05):** dropping the repeated date prefix; gusts and wind direction;
+   a daily summary line; external schedulers; email alerts. Don't re-propose unprompted.
 
 ## Session environment facts
 
