@@ -61,7 +61,9 @@ class TestConditionWeatherType(unittest.TestCase):
     
     def test_known_mappings(self):
         """Known weather types should use mapped values."""
-        self.assertEqual(condition_weather_type("Partly Cloudy"), "partly cloudy")
+        self.assertEqual(condition_weather_type("Partly Cloudy"), "partly cloudy skies")
+        self.assertEqual(condition_weather_type("Sunny"), "sunshine")
+        self.assertEqual(condition_weather_type("Hazy"), "haze")
         self.assertEqual(condition_weather_type("Clear Sky"), "clear skies")
         self.assertEqual(condition_weather_type("Light Rain Showers"), "light rain showers")
     
@@ -82,6 +84,14 @@ class TestConditionWeatherType(unittest.TestCase):
             for _ in range(5):
                 condition_weather_type("Volcanic Ash")
         self.assertEqual(len(logs.records), 1)
+
+
+class TestExpectPhrase(unittest.TestCase):
+    def test_every_mapping_reads_as_a_noun_phrase_after_expect(self):
+        """Values follow "Expect ..."; adjectives ("Expect sunny.") are ungrammatical."""
+        adjectives = {"sunny", "partly cloudy", "hazy", "cloudy", "clear", "misty", "foggy", "rainy"}
+        for raw, mapped in formatter.WEATHER_TYPE_MAPPINGS.items():
+            self.assertNotIn(mapped, adjectives, raw)
 
 
 class TestFormatTimestamp(unittest.TestCase):
@@ -169,7 +179,7 @@ class TestFormatRecord(unittest.TestCase):
         self.assertIn("Weather forecast for 2026-04-25 at 14:00h", result)
         self.assertIn("Temperature will be 12°C (feels like 10°C)", result)
         self.assertIn("No precipitation expected, with winds at 9 km/h", result)
-        self.assertIn("Expect partly cloudy", result)
+        self.assertIn("Expect partly cloudy skies.", result)
     
     def test_format_noon_timeslot(self):
         """Test that noon is handled specially."""

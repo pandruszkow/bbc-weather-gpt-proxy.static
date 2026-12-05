@@ -16,19 +16,21 @@ logger = logging.getLogger(__name__)
 UK_TZ = ZoneInfo("Europe/London")
 
 # Weather type text mappings: raw BBC value -> conditioned output.
-# Only "Clear Sky" differs from the lowercase fallback; the rest are listed so
-# that known values don't log a warning. Values seen in live data or the
-# fixture as of 2026-11, plus the remaining Met Office precipitation types.
+# Every value follows "Expect ...", so it must read as a noun phrase:
+# "Expect sunshine.", not "Expect sunny.". Four entries differ from the
+# lowercase fallback for that reason; the rest are listed so that known
+# values don't log a warning. Values seen in live data or the fixture as of
+# 2026-11, plus the remaining Met Office precipitation types.
 WEATHER_TYPE_MAPPINGS = {
     "Clear Sky": "clear skies",
-    "Sunny": "sunny",
+    "Sunny": "sunshine",
     "Sunny Intervals": "sunny intervals",
-    "Partly Cloudy": "partly cloudy",
+    "Partly Cloudy": "partly cloudy skies",
     "Light Cloud": "light cloud",
     "Thick Cloud": "thick cloud",
     "Mist": "mist",
     "Fog": "fog",
-    "Hazy": "hazy",
+    "Hazy": "haze",
     "Drizzle": "drizzle",
     "Light Rain": "light rain",
     "Light Rain Showers": "light rain showers",
