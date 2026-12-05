@@ -21,7 +21,7 @@ jobs:
   # Separate job, so a broken scrape can't also kill the keepalive.
   keepalive:
     if: github.event_name == 'schedule'
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     permissions:
       actions: write
     steps:
@@ -32,7 +32,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
 
   build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: write
       pages: write
