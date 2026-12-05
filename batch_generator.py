@@ -32,6 +32,13 @@ DEFAULT_LOCATIONS_PATH = Path(__file__).resolve().parent / SUPPORTED_LOCATIONS_F
 
 UK_TZ = ZoneInfo("Europe/London")
 
+# How many trailing days a 3d/1w window may be short by. BBC's hourly horizon
+# varies through the day: ~10 days in the afternoon/evening, but often only ~7
+# in the morning, which left the 1-week window (today + 7 days after 06:00)
+# short of its last day and failed whole deploys (6 of 19 scheduled runs,
+# 27 Nov - 5 Dec 2026).
+MAX_SHORT_TRAILING_DAYS = 1
+
 
 def load_location_names(locations_file: Path = DEFAULT_LOCATIONS_PATH) -> dict[int, str]:
     """Load location ID to name mapping from SUPPORTED_LOCATIONS.md.
@@ -167,11 +174,67 @@ def format_provenance_line(
     return " ".join(parts)
 
 
+def validate_multi_day_window(
+    window_name: str,
+    window_dates: set[date],
+    start_date: date,
+    end_date: date,
+    run_date: date,
+) -> None:
+    """Raise ValueError unless a 3d/1w window's coverage is acceptable.
+    
+    Acceptable means: no missing day between the first required day and the
+    last day present, and data reaching at least MAX_SHORT_TRAILING_DAYS
+    before the window end. An empty *today* is not required: BBC drops each
+    hour once it has passed, so from ~23:00 UK time today has no slots left.
+    """
+    first_required = start_date
+    if start_date == run_date and run_date not in window_dates:
+        first_required = start_date + timedelta(days=1)
+    last_required = end_date - timedelta(days=MAX_SHORT_TRAILING_DAYS)
+    
+    if not window_dates:
+        raise ValueError(f"Incomplete data for {window_name}: no data in {start_date}..{end_date}")
+    
+    last_present = max(window_dates)
+    span = (last_present - first_required).days + 1
+    missing = [
+        first_required + timedelta(days=i)
+        for i in range(span)
+        if first_required + timedelta(days=i) not in window_dates
+    ]
+    if missing:
+        raise ValueError(
+            f"Incomplete data for {window_name}: missing "
+            + ", ".join(str(d) for d in missing)
+        )
+    if last_present < last_required:
+        raise ValueError(
+            f"Incomplete data for {window_name}: data ends {last_present}, "
+            f"need at least {last_required} (window ends {end_date})"
+        )
+
+
+def format_coverage_note(records: list[WeatherRecord], end_date: date) -> Optional[str]:
+    """Say where the data stops, if it stops before 23:00 on the window's last day."""
+    if not records:
+        return None
+    last = max(records, key=lambda r: (r.local_date, r.timeslot))
+    if (last.local_date, last.timeslot) >= (end_date, "23:00"):
+        return None
+    day = last.local_date
+    return (
+        f"BBC's hourly forecast currently ends at {last.timeslot} on "
+        f"{day.strftime('%A')} {day.day} {day.strftime('%B')}; this page stops there."
+    )
+
+
 def generate_markdown_content(
     records: list[WeatherRecord],
     run_date: date,
     location_name: Optional[str] = None,
     provenance: Optional[str] = None,
+    coverage_note: Optional[str] = None,
 ) -> str:
     """Generate Markdown content from weather records.
     
@@ -182,6 +245,7 @@ def generate_markdown_content(
         run_date: The date the script was run (for relative date headers)
         location_name: Optional location name for header
         provenance: Optional paragraph placed under the H1 (see format_provenance_line)
+        coverage_note: Optional paragraph after it (see format_coverage_note)
         
     Returns:
         Complete Markdown document as string
@@ -198,9 +262,10 @@ def generate_markdown_content(
         lines.append("# Weather forecast data")
     
     lines.append("")
-    if provenance:
-        lines.append(provenance)
-        lines.append("")
+    for paragraph in (provenance, coverage_note):
+        if paragraph:
+            lines.append(paragraph)
+            lines.append("")
     by_date = group_records_by_date(records)
     
     for date_key in sorted(by_date.keys()):
@@ -282,42 +347,32 @@ def generate_batch_files(
     
     # Validate every window first, then write: a failure must not leave a
     # half-updated set of files behind.
-    planned: list[tuple[str, list[WeatherRecord]]] = []
+    planned: list[tuple[str, list[WeatherRecord], date]] = []
     for window_name, (start_date, end_date) in windows.items():
         # Filter records for this window
         window_records = filter_records_by_date_range(records, start_date, end_date)
         
         # 24h is permissive: any data at all (normally today; after ~23:00
-        # only tomorrow). 3d and 1w require every day except an empty today.
+        # only tomorrow). 3d and 1w: see validate_multi_day_window.
         window_dates = set(r.local_date for r in window_records)
-        actual_days = len(window_dates)
         
         if window_name == "24h":
-            # Permissive: at least one day
-            if actual_days < 1:
+            if not window_dates:
                 raise ValueError(
                     f"No data available for {window_name}: "
                     f"expected at least today's data"
                 )
         else:
-            # Strict validation for longer windows
-            expected_days = (end_date - start_date).days + 1
-            # BBC drops each hour once it has passed, so from roughly 23:00 UK
-            # time there are no slots left for today. That is not missing
-            # data; demanding it made every late-evening run fail.
-            if start_date == run_date and run_date not in window_dates:
-                expected_days -= 1
-            if actual_days < expected_days:
-                raise ValueError(
-                    f"Incomplete data for {window_name}: "
-                    f"expected {expected_days} days, got {actual_days}"
-                )
+            validate_multi_day_window(window_name, window_dates, start_date, end_date, run_date)
         
-        planned.append((window_name, window_records))
+        planned.append((window_name, window_records, end_date))
     
-    for window_name, window_records in planned:
+    for window_name, window_records, end_date in planned:
         # Generate content
-        content = generate_markdown_content(window_records, run_date, location_name, provenance)
+        content = generate_markdown_content(
+            window_records, run_date, location_name, provenance,
+            format_coverage_note(window_records, end_date),
+        )
         
         # Build filename: next-{interval}.md
         filename = window_filename_map.get(window_name, f"next-{window_name}.md")

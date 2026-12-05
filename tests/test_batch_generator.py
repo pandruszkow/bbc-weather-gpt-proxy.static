@@ -83,6 +83,74 @@ class TestLateEveningRun(unittest.TestCase):
         self.assertEqual(list(self.out.rglob("*.md")), [])
 
 
+class TestMorningShortHorizon(unittest.TestCase):
+    """Regression: in the mornings BBC's hourly detail often covers only ~7 days.
+
+    After 06:00 the 1w window is today + 7 more days. Between 27 Nov and
+    5 Dec 2026 six scheduled runs (06:25-09:22 UK) failed with "Incomplete
+    data for 1w: expected 8 days, got 7" for one to three locations each,
+    and every one of those failures blocked the deploy for all locations.
+    """
+
+    RUN = datetime(2026, 4, 26, 8, 40, tzinfo=UK)  # 1w window: 26 Apr .. 3 May
+
+    def setUp(self):
+        self.all_records = parse_bbc_forecast(load_fixture(), LEVEN)
+        self.tmp = tempfile.TemporaryDirectory()
+        self.out = pathlib.Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def records_until(self, last_day: date, last_slot: str = "23:00"):
+        return [r for r in self.all_records if (r.local_date, r.timeslot) <= (last_day, last_slot)]
+
+    def page(self, name: str) -> list[str]:
+        return (self.out / "by-location" / "Leven" / name).read_text().splitlines()
+
+    def test_one_day_short_is_written_with_note(self):
+        records = self.records_until(date(2026, 5, 2))  # 3 May missing entirely
+        generate_batch_files(records, LEVEN, self.out, self.RUN, location_name="Leven")
+        lines = self.page("next-1-week.md")
+        self.assertEqual(
+            lines[4],
+            "BBC's hourly forecast currently ends at 23:00 on Saturday 2 May; this page stops there.",
+        )
+        self.assertEqual(len([l for l in lines if l.startswith("## ")]), 7)
+        # 3d (26..29 Apr) is fully covered: no note
+        self.assertTrue(self.page("next-3-days.md")[4].startswith("## Today, 26th of April"))
+
+    def test_usual_partial_last_day_gets_note(self):
+        """The common case even on good runs: the last day only runs to 05:00."""
+        records = self.records_until(date(2026, 5, 3), "05:00")
+        generate_batch_files(records, LEVEN, self.out, self.RUN, location_name="Leven")
+        self.assertEqual(
+            self.page("next-1-week.md")[4],
+            "BBC's hourly forecast currently ends at 05:00 on Sunday 3 May; this page stops there.",
+        )
+
+    def test_full_coverage_has_no_note(self):
+        generate_batch_files(self.all_records, LEVEN, self.out, self.RUN, location_name="Leven")
+        self.assertTrue(self.page("next-1-week.md")[4].startswith("## Today, 26th of April"))
+
+    def test_two_days_short_still_fails(self):
+        records = self.records_until(date(2026, 5, 1))
+        with self.assertRaisesRegex(ValueError, "Incomplete data for 1w: data ends 2026-05-01"):
+            generate_batch_files(records, LEVEN, self.out, self.RUN, location_name="Leven")
+        self.assertEqual(list(self.out.rglob("*.md")), [])
+
+    def test_late_evening_and_short_tail_together(self):
+        """After 23:00 with a short horizon: empty today and a missing last day both tolerated."""
+        records = [
+            r for r in self.records_until(date(2026, 5, 1))
+            if not (r.local_date == date(2026, 4, 25) and r.timeslot == "23:00")
+        ]
+        run = datetime(2026, 4, 25, 23, 17, tzinfo=UK)  # 1w window: 25 Apr .. 2 May
+        generate_batch_files(records, LEVEN, self.out, run, location_name="Leven")
+        headers = [l for l in self.page("next-1-week.md") if l.startswith("## ")]
+        self.assertEqual(len(headers), 6)  # 26 Apr .. 1 May
+
+
 class TestNormalRun(unittest.TestCase):
     def setUp(self):
         self.raw = load_fixture()
