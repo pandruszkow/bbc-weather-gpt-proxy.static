@@ -44,12 +44,13 @@ deploy retry after 120 s, "Expect sunshine/partly cloudy skies/haze" phrasing.
    17% baseline (`GET …/actions/workflows/87258342/runs?event=schedule&created=>=2026-12-05`).
 3. **Late-evening fix in production:** confirm at least one scheduled run between 23:00 and 00:00 UK
    time has succeeded (none had as of 2026-12-05).
-4. **Carry-over has never run in Actions.** The user approved a test (temporarily push a bogus
-   location such as `ZzCarryOverTest: 1` — BBC returns 404 for ID 1 — to `main`, watch, revert), but
-   the auto-mode classifier denied the push as "[Destructive or Unwanted Actions]" on 2026-12-05.
-   Even if run, it only exercises the refusal path (a never-deployed location can't be carried
-   over). The first real location failure will be the first real proof: check that run's log and
-   the stale note on the site.
+4. **Carry-over's success path has never run in Actions.** Its wiring and refusal path are proven:
+   on 2026-12-05 the user pushed `ZzCarryOverTest: 1` (run 47570040293) after the classifier had
+   blocked Claude from pushing it. Generate failed for ID 1 only (BBC 404, not retried), carry-over
+   fetched exactly its 6 pages from the correct Pages URL, all 404, refused (exit 1), deploy was
+   skipped, and the run went red with the live site untouched. Reverted in `d46c9b7`. Still
+   unproven, because only a previously deployed location can show it: a successful carry-over with
+   the stale note on the live site. Check the first real location failure's run log and pages.
 5. **Declined by the user (2026-12-05):** dropping the repeated date prefix; gusts and wind direction;
    a daily summary line; external schedulers; email alerts. Don't re-propose unprompted.
 
