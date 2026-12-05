@@ -23,4 +23,4 @@ Anstruther: 2657267
 Glenrothes: 2648438
 Dalkeith: 2651587
 Penicuik: 2640465
-Milnthorpe: 2642482
+Milnathort: 2642486
