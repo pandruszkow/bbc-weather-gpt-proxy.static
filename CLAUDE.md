@@ -1,7 +1,11 @@
-# Handover note for the next Claude Code session (updated 2026-12-05)
+# Handover note for the next Claude Code session (updated 2026-12-10)
 
 Not permanent project documentation; the user chose to keep it as a running handover. Lasting
 operational knowledge belongs in `NOTES.md` and design decisions in `adr/001-architecture.md`.
+
+**Role:** Claude is the primary maintainer of this repo (user, 2026-12-10: "You'll be taking over
+primary maintainer role, so the repo is yours."). Project memory is off, so this file is the record.
+The push rules under "User conventions" still apply as written.
 
 ## Current state
 
@@ -9,7 +13,8 @@ operational knowledge belongs in `NOTES.md` and design decisions in `adr/001-arc
   each page has a `Generated:` line (generation time + BBC issueDate/lastUpdated, UK time).
 - **Schedule:** `49 * * * *` (hourly, best effort) since 2026-12-05. GitHub's scheduler is the weak
   link: 26 Nov – 5 Dec only 17% of the old 2-hourly slots ran (June: 58%), 2–117 min late, gaps up to
-  26 h. The user **rejected** triggering from an external scheduler: the design goal is to run on
+  26 h. Hourly did not raise the real run rate (open item 2): expect data 8–16 h old at times.
+  The user **rejected** triggering from an external scheduler: the design goal is to run on
   GitHub's own infrastructure with no outside wiring. Don't propose it again unless asked.
 - **Failure policy:** a failed location gets its live pages carried over (`carry_over.py`) with a
   stale-data note under the H1 (wording is the user's own; keep it), the rest deploys, and the run
@@ -29,7 +34,11 @@ operational knowledge belongs in `NOTES.md` and design decisions in `adr/001-arc
   Python 3.15 (cached on the image; all deps have cp315/pure wheels), checkout@v7, setup-python@v7,
   upload-pages-artifact@v5, deploy-pages@v5 (all node24; no Node 20 warnings). Push deploy run
   47573433098 proved build + Pages deploy on this stack; `keepalive`'s `gh` on 26.04 is only proven
-  by the first scheduled run after that.
+  by the first scheduled run after that. Now proven: every scheduled run 6–9 Dec green, keepalive
+  included (e.g. run 48423625467: CPython 3.15.2, pydantic 2.14.4, requests 2.34.2).
+- **Dependencies are unpinned** (`requests>=2.32`, `pydantic>=2`, fresh `pip install` each run, no
+  lockfile). A new major goes straight into the live scrape, and `tests.yml` doesn't gate the deploy.
+  Known exposure, not a current fault.
 
 ## Fixed so far (all on `main`)
 
@@ -45,17 +54,26 @@ deploy retry after 120 s, "Expect sunshine/partly cloudy skies/haze" phrasing.
    being `active` 60+ days after the last commit with no other activity — check
    `GET /repos/pandruszkow/bbc-weather-gpt-proxy.static/actions/workflows/87258342` → `state`.
    If it ever reads `disabled_inactivity`: re-enable (`PUT …/enable`) and tell the user it doesn't work.
-2. **Is the hourly :49 cron better?** Compare the scheduled-run hit rate after 2026-12-05 with the
-   17% baseline (`GET …/actions/workflows/87258342/runs?event=schedule&created=>=2026-12-05`).
-3. **Late-evening fix in production:** confirm at least one scheduled run between 23:00 and 00:00 UK
-   time has succeeded (none had as of 2026-12-05).
-4. **Carry-over's success path has never run in Actions.** Its wiring and refusal path are proven:
+2. **Is the hourly :49 cron better? No (checked 2026-12-10).** 6 Dec 00:00 – 10 Dec 07:22: 10 scheduled
+   runs out of ~103 hourly slots (9.7%), i.e. ~2.3 runs/day vs ~2.0/day under the 2-hourly cron at 17%.
+   GitHub's throttling looks per-workflow, not per-slot. Gaps since the change: 13.5 h (7→8 Dec),
+   11.3 h (8 Dec), 15.6 h (9 Dec). All runs green, so this is purely the scheduler; external triggers
+   stay declined (item 5). Re-check occasionally
+   (`GET …/actions/workflows/87258342/runs?event=schedule&created=>=2026-12-06`); no action planned.
+3. **Late-evening fix in production: DONE.** The 2026-12-05 note saying no 23:00–00:00 run had
+   succeeded was wrong: scheduled run 47448161695 started 23:36:58 UK time on 4 Dec (GMT = UTC) on
+   `0906a2e`, which contains the 26 Nov fix, and succeeded. Run 47950218030 (00:03, 8 Dec) is also green.
+4. **Carry-over's success path has never run in Actions** (it has worked locally; see end of item). Its wiring and refusal path are proven:
    on 2026-12-05 the user pushed `ZzCarryOverTest: 1` (run 47570040293) after the classifier had
    blocked Claude from pushing it. Generate failed for ID 1 only (BBC 404, not retried), carry-over
    fetched exactly its 6 pages from the correct Pages URL, all 404, refused (exit 1), deploy was
    skipped, and the run went red with the live site untouched. Reverted in `d46c9b7`. Still
    unproven, because only a previously deployed location can show it: a successful carry-over with
    the stale note on the live site. Check the first real location failure's run log and pages.
+   2026-12-10, locally: deleted Dunbar's 6 pages from a fresh full build and ran
+   `carry_over.py <dir> https://pandruszkow.github.io/bbc-weather-gpt-proxy.static`: it fetched all 6
+   from the live site, inserted the stale note under the H1, exited 0. The code path works against
+   real Pages; only the in-Actions run (and the resulting page on the live site) is unproven.
 5. **Declined by the user (2026-12-05):** dropping the repeated date prefix; gusts and wind direction;
    a daily summary line; external schedulers; email alerts. Don't re-propose unprompted.
 
@@ -70,6 +88,15 @@ deploy retry after 120 s, "Expect sunshine/partly cloudy skies/haze" phrasing.
 - The built-in GitHub MCP tools were retired mid-session; `gh api` (REST) works, including job logs
   (`gh api repos/{owner}/{repo}/actions/jobs/{id}/logs`). Unauthenticated `curl` to api.github.com
   works for run/job listings.
+- **Local build (verified 2026-12-10, cloud container):** `make test` → 77/77 in 0.1 s; `make run` →
+  25/25 locations in ~1 s against the live BBC API; `make_index_page.py` works. No credentials needed
+  anywhere: the workflows use only `github.token`; no repo secrets/variables are referenced.
+  uv 0.11.32 only offers CPython 3.15.0b4 (CI runs 3.15.2), so local "3.15" runs are on a beta.
+- The session's GitHub proxy returns 403 for `/pages`, `/actions/secrets`, `/actions/variables` and
+  `/environments`; Pages config and the secret list can't be inspected from a session.
+- BBC sometimes refreshes some locations hours later than others (10 Dec: Leven/Kirkcaldy issued
+  ~02:00, Edinburgh 06:02), so their 1-week pages end early (147 vs ~167 records) and say where they
+  stop. Expected behaviour, not a bug.
 - BBC IDs are GeoNames IDs; `https://weather-broker-cdn.api.bbci.co.uk/en/forecast/aggregated/{id}`
   returns `location.name`/`location.container` for a valid one.
 - Live check: for each name in `SUPPORTED_LOCATIONS.md` and each `next-{24-hours,3-days,1-week}.md`,
